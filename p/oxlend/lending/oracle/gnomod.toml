@@ -1,0 +1,2 @@
+module = "gno.land/p/oxlend/lending/oracle"
+gno = "0.9"
