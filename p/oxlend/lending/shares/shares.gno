@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"gno.land/p/nt/avl/v0"
-	lendmath "gno.land/p/oxlend/lending/math"
+	lendmath "gno.land/p/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/lending/math"
 )
 
 const (

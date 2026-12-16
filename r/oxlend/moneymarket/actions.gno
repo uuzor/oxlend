@@ -3,8 +3,8 @@ package moneymarket
 import (
 	"errors"
 
-	"gno.land/p/oxlend/lending/health"
-	"gno.land/p/oxlend/lending/shares"
+	"gno.land/p/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/lending/health"
+	"gno.land/p/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/lending/shares"
 )
 
 // Deposit deposits collateral tokens into the market and mints interest-bearing

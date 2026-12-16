@@ -3,7 +3,7 @@ package oracle
 import (
 	"errors"
 
-	"gno.land/p/oxlend/lending/oracle"
+	"gno.land/p/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/lending/oracle"
 	pool "gno.land/r/gnoswap/pool"
 	gnsmath "gno.land/p/gnoswap/gnsmath/v1"
 	u256 "gno.land/p/gnoswap/uint256/v1"
