@@ -2,12 +2,23 @@ package moneymarket
 
 import (
 	"strconv"
+	"strings"
 
 	"gno.land/p/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/lending/math"
 )
 
+// NOTE (deploy copies): links below hardcode this realm's render base
+// (".../oxlend/moneymarket$render"). When deploying a versioned copy
+// (moneymarketvN), replace the "moneymarket$render" suffix with
+// "moneymarketvN$render" in the copy, or every link/form points at the
+// wrong realm. Verify with grep before broadcasting addpkg.
+
 // Render renders gnoweb UI pages for the moneymarket realm.
 // Path is the URL path after the realm path (e.g. "/", "/deposit").
+// Pages are Markdown (gnoweb renders Render() output as Markdown and
+// strips raw HTML unless unsafe HTML is enabled, which blanks pure-HTML
+// pages on the official explorer). Forms stay as raw HTML blocks: they
+// render on unsafe-HTML gnowebs and degrade to plain text elsewhere.
 func Render(path string) string {
 	switch path {
 	case "", "/":
@@ -32,154 +43,138 @@ func renderOverview() string {
 	price, err := getPrice()
 	priceStr := "unavailable"
 	if err == nil && price > 0 {
-		priceStr = strconv.FormatInt(price, 10)
+		// price is in priceScale units (1e6 = 1.0); render as a decimal.
+		priceStr = formatFixed(price, 6)
 	}
 
 	totalCollateral := collateralState.TotalUnderlying
 	totalShares := collateralState.TotalShares
 	exchangeRate := collateralState.ExchangeRate
 
-	return `<!DOCTYPE html>
-<html>
-<head><title>OxLend Money Market</title></head>
-<body>
-<h1>OxLend Money Market</h1>
-<p>Isolated lending protocol on Gno.land</p>
+	return `# OxLend Money Market
 
-<h2>Market Parameters</h2>
-<ul>
-<li>Collateral Factor: <b>70%</b> (max LTV)</li>
-<li>Liquidation Threshold: <b>85%</b></li>
-<li>Liquidation Incentive: <b>5%</b></li>
-<li>Close Factor: <b>50%</b></li>
-</ul>
+Isolated lending protocol on Gno.land
 
-<h2>Market State</h2>
-<ul>
-<li>Total Collateral Deposited: <b>` + formatInt(totalCollateral) + `</b> COLL</li>
-<li>Total Shares Outstanding: <b>` + formatInt(totalShares) + `</b></li>
-<li>Exchange Rate: <b>` + formatInt(exchangeRate) + `</b> (1 share = ` + formatInt(exchangeRate) + ` underlying)</li>
-<li>Total Borrowed: <b>` + formatInt(totalBorrow) + `</b> BORW</li>
-<li>Collateral Price (in BORW): <b>` + priceStr + `</b></li>
-<li>Utilization: <b>` + formatInt(utilizationBP()/BPDenom) + `%</b></li>
-</ul>
+## Market Parameters
 
-<h2>Actions</h2>
-<ul>
-<li><a href="/deposit">Deposit Collateral</a></li>
-<li><a href="/borrow">Borrow</a></li>
-<li><a href="/repay">Repay</a></li>
-<li><a href="/liquidate">Liquidate</a></li>
-</ul>
+- **Collateral Factor:** 70% (max LTV)
+- **Liquidation Threshold:** 85%
+- **Liquidation Incentive:** 5%
+- **Close Factor:** 50%
 
-<p><a href="/">Refresh</a></p>
-</body>
-</html>`
+## Market State
+
+- **Total Collateral Deposited:** ` + formatInt(totalCollateral) + ` COLL
+- **Total Shares Outstanding:** ` + formatInt(totalShares) + `
+- **Exchange Rate:** ` + formatFixed(exchangeRate, 9) + ` (1 share = ` + formatFixed(exchangeRate, 9) + ` underlying)
+- **Total Borrowed:** ` + formatInt(totalBorrow) + ` BORW
+- **Collateral Price (in BORW):** ` + priceStr + `
+- **Utilization:** ` + formatInt(utilizationBP()/100) + `%
+
+## Actions
+
+- [Deposit Collateral](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/deposit)
+- [Borrow](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/borrow)
+- [Repay](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/repay)
+- [Withdraw](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/withdraw)
+- [Liquidate](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/liquidate)
+
+[Refresh](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/)
+`
 }
 
 // renderDeposit returns the deposit page.
 func renderDeposit() string {
-	return `<!DOCTYPE html>
-<html>
-<head><title>Deposit - OxLend</title></head>
-<body>
-<h1>Deposit Collateral</h1>
-<p>Deposit COLL tokens to mint interest-bearing shares.</p>
-<form method="post" action="/deposit">
+	return `# Deposit Collateral
+
+Deposit COLL tokens to mint interest-bearing shares.
+
+<form method="post" action="/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/deposit">
 <label>Amount (COLL):</label><br>
-<input type="number" name="amount" step="any" required><br><br>
+<input type="number" name="amount" step="1" min="1" inputmode="numeric" required><br><br>
 <button type="submit">Deposit</button>
 </form>
-<p><a href="/">Back to overview</a></p>
-<p><b>Note:</b> You must first approve the moneymarket realm to spend your COLL tokens via the GRC20 Approve function.</p>
-</body>
-</html>`
+
+[Back to overview](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/)
+
+**Note:** You must first approve the moneymarket realm to spend your COLL tokens via the ApproveCollateral function.
+`
 }
 
 // renderWithdraw returns the withdraw page.
 func renderWithdraw() string {
-	return `<!DOCTYPE html>
-<html>
-<head><title>Withdraw - OxLend</title></head>
-<body>
-<h1>Withdraw Collateral</h1>
-<p>Withdraw COLL tokens by burning interest-bearing shares.</p>
-<form method="post" action="/withdraw">
+	return `# Withdraw Collateral
+
+Withdraw COLL tokens by burning interest-bearing shares.
+
+<form method="post" action="/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/withdraw">
 <label>Shares to burn:</label><br>
-<input type="number" name="shares" step="any" required><br><br>
+<input type="number" name="shares" step="1" min="1" inputmode="numeric" required><br><br>
 <button type="submit">Withdraw</button>
 </form>
-<p><a href="/">Back to overview</a></p>
-</body>
-</html>`
+
+[Back to overview](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/)
+`
 }
 
 // renderBorrow returns the borrow page.
 func renderBorrow() string {
-	return `<!DOCTYPE html>
-<html>
-<head><title>Borrow - OxLend</title></head>
-<body>
-<h1>Borrow</h1>
-<p>Borrow BORW tokens against your deposited collateral.</p>
-<form method="post" action="/borrow">
+	return `# Borrow
+
+Borrow BORW tokens against your deposited collateral.
+
+<form method="post" action="/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/borrow">
 <label>Amount (BORW):</label><br>
-<input type="number" name="amount" step="any" required><br><br>
+<input type="number" name="amount" step="1" min="1" inputmode="numeric" required><br><br>
 <button type="submit">Borrow</button>
 </form>
-<p><a href="/">Back to overview</a></p>
-</body>
-</html>`
+
+[Back to overview](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/)
+`
 }
 
 // renderRepay returns the repay page.
 func renderRepay() string {
-	return `<!DOCTYPE html>
-<html>
-<head><title>Repay - OxLend</title></head>
-<body>
-<h1>Repay</h1>
-<p>Repay your borrowed BORW tokens.</p>
-<form method="post" action="/repay">
+	return `# Repay
+
+Repay your borrowed BORW tokens.
+
+<form method="post" action="/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/repay">
 <label>Amount (BORW):</label><br>
-<input type="number" name="amount" step="any" required><br><br>
+<input type="number" name="amount" step="1" min="1" inputmode="numeric" required><br><br>
 <button type="submit">Repay</button>
 </form>
-<p><a href="/">Back to overview</a></p>
-<p><b>Note:</b> You must first approve the moneymarket realm to spend your BORW tokens via the GRC20 Approve function.</p>
-</body>
-</html>`
+
+[Back to overview](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/)
+
+**Note:** You must first approve the moneymarket realm to spend your BORW tokens via the ApproveBorrow function.
+`
 }
 
 // renderLiquidate returns the liquidate page.
 func renderLiquidate() string {
-	return `<!DOCTYPE html>
-<html>
-<head><title>Liquidate - OxLend</title></head>
-<body>
-<h1>Liquidate</h1>
-<p>Liquidate an under-collateralized position.</p>
-<form method="post" action="/liquidate">
+	return `# Liquidate
+
+Liquidate an under-collateralized position.
+
+<form method="post" action="/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/liquidate">
 <label>Borrower Address:</label><br>
 <input type="text" name="borrower" required><br><br>
 <button type="submit">Liquidate</button>
 </form>
-<p><a href="/">Back to overview</a></p>
-</body>
-</html>`
+
+[Back to overview](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/)
+`
 }
 
 // renderNotFound returns a 404 page.
 func renderNotFound(path string) string {
-	return `<!DOCTYPE html>
-<html>
-<head><title>Not Found - OxLend</title></head>
-<body>
-<h1>Not Found</h1>
-<p>Path ` + path + ` not found.</p>
-<p><a href="/">Back to overview</a></p>
-</body>
-</html>`
+	return `# Not Found
+
+Path "` + sanitizePath(path) + `" not found.
+
+[Back to overview](/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarket$render/)
+`
 }
 
 // utilizationBP returns the current utilization in basis points.
@@ -193,4 +188,59 @@ func utilizationBP() int64 {
 // formatInt formats an int64 as a decimal string.
 func formatInt(n int64) string {
 	return strconv.FormatInt(n, 10)
+}
+
+// formatFixed formats a fixed-point int64 with the given number of
+// decimal digits, trimming trailing zeros (keeping at least two
+// fractional digits when decimals >= 2). E.g. formatFixed(1000000, 6)
+// is "1.00" and formatFixed(1500000, 6) is "1.5".
+func formatFixed(v int64, decimals int) string {
+	if decimals <= 0 {
+		return formatInt(v)
+	}
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	scale := int64(1)
+	for i := 0; i < decimals; i++ {
+		scale *= 10
+	}
+	whole := formatInt(v / scale)
+	frac := strconv.FormatInt(v%scale, 10)
+	for len(frac) < decimals {
+		frac = "0" + frac
+	}
+	frac = strings.TrimRight(frac, "0")
+	if frac == "" {
+		if decimals >= 2 {
+			frac = "00"
+		} else {
+			frac = "0"
+		}
+	}
+	if neg {
+		return "-" + whole + "." + frac
+	}
+	return whole + "." + frac
+}
+
+// sanitizePath allowlists a user-supplied render path for safe display:
+// only [A-Za-z0-9/._-] survive, everything else becomes "?", capped at
+// 128 bytes. Prevents reflected HTML/Markdown injection via crafted URLs.
+func sanitizePath(path string) string {
+	if len(path) > 128 {
+		path = path[:128]
+	}
+	out := make([]byte, 0, len(path))
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '/' || c == '.' || c == '_' || c == '-' {
+			out = append(out, c)
+		} else {
+			out = append(out, '?')
+		}
+	}
+	return string(out)
 }
