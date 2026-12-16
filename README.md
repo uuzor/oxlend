@@ -209,6 +209,20 @@ gnoweb starts at `http://localhost:8888`. Access the moneymarket realm at:
 
 ---
 
+## Frontend (Vercel)
+
+Aave-style single-page app in `frontend/` (Vite + React + TypeScript). Reads go browser → Onyx RPC (`https://rpc.onyx.testnets.gno.land:443`, chain `onyx-1`); writes are signed by the user's Adena wallet extension (`window.adena` `DoContract`) — no keys on any server. GnoConnect meta tags are in `frontend/index.html`.
+
+```bash
+cd frontend
+npm install
+npm run dev      # local dev server
+npm run build    # tsc --noEmit && vite build
+npx vercel --prod   # deploy (after `npx vercel login`)
+```
+
+Note: the official Onyx gnoweb strips raw HTML from `Render()` output, which is why the realm UI is Markdown (embedded HTML forms still render on `-html` gnowebs). The standalone `gnoweb` with `-html` + `-aliases` for `/deposit` etc. is used for local testnet browsing.
+
 ## Deployment — Onyx Testnet (Deployed)
 
 The protocol is deployed to Onyx testnet (`onyx-1`) under wallet `g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86`:
@@ -222,6 +236,9 @@ The protocol is deployed to Onyx testnet (`onyx-1`) under wallet `g1ws5zh3kcghg9
 **Realms:**
 - `gno.land/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/oracle`
 - `gno.land/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarketv5`
+- `gno.land/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarketv6` (height 1897517)
+- `gno.land/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarketv7` (height 1897623, Markdown Render)
+- `gno.land/r/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/moneymarketv8` (height 1898114, Markdown Render + path sanitization; source committed in `r/oxlend/moneymarketv8/`)
 
 ### Deploy (General)
 
