@@ -18,6 +18,8 @@ func Render(path string) string {
 		return renderBorrow()
 	case "/repay":
 		return renderRepay()
+	case "/withdraw":
+		return renderWithdraw()
 	case "/liquidate":
 		return renderLiquidate()
 	default:
@@ -90,6 +92,24 @@ func renderDeposit() string {
 </form>
 <p><a href="/">Back to overview</a></p>
 <p><b>Note:</b> You must first approve the moneymarket realm to spend your COLL tokens via the GRC20 Approve function.</p>
+</body>
+</html>`
+}
+
+// renderWithdraw returns the withdraw page.
+func renderWithdraw() string {
+	return `<!DOCTYPE html>
+<html>
+<head><title>Withdraw - OxLend</title></head>
+<body>
+<h1>Withdraw Collateral</h1>
+<p>Withdraw COLL tokens by burning interest-bearing shares.</p>
+<form method="post" action="/withdraw">
+<label>Shares to burn:</label><br>
+<input type="number" name="shares" step="any" required><br><br>
+<button type="submit">Withdraw</button>
+</form>
+<p><a href="/">Back to overview</a></p>
 </body>
 </html>`
 }

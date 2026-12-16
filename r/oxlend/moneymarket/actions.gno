@@ -43,17 +43,105 @@ func Deposit(cur realm, amount int64) (int64, error) {
 	return sharesMinted, nil
 }
 
+// Withdraw withdraws underlying collateral by burning interest-bearing shares.
+// The caller must have enough shares and, if the asset is used as collateral
+// with outstanding borrows, the withdrawal must not push the position below
+// the liquidation threshold.
+//
+// Steps:
+//   1. Accrue interest
+//   2. Compute underlying amount for the requested shares
+//   3. If user has borrows, validate health factor stays above threshold
+//   4. Burn shares from the caller
+//   5. Transfer COLL from the moneymarket realm to the caller
+//
+// Returns the underlying amount withdrawn, or an error.
+func Withdraw(cur realm, sharesToBurn int64) (int64, error) {
+	if sharesToBurn <= 0 {
+		return 0, errors.New("withdraw amount must be positive")
+	}
+
+	accrueInterest(cur)
+
+	addr := caller(cur)
+
+	currentShares := getUserCollateralShares(addr)
+	if currentShares < sharesToBurn {
+		return 0, errors.New("insufficient shares")
+	}
+
+	// Compute underlying value of shares to withdraw.
+	price, err := getPrice()
+	if err != nil {
+		return 0, err
+	}
+	if price == 0 {
+		return 0, errors.New("price unavailable")
+	}
+
+	underlying := shares.UnderlyingForShares(sharesToBurn, collateralState.ExchangeRate)
+	if underlying == 0 {
+		return 0, errors.New("shares too small to withdraw")
+	}
+
+	// If user has borrows, validate that withdrawal doesn't make position liquidatable.
+	borrowerDebt := getUserBorrowValue(addr)
+	if borrowerDebt > 0 {
+		// Compute collateral value after withdrawal.
+		remainingShares := currentShares - sharesToBurn
+		collateralValAfter := getUserCollateralValue(addr, price)
+		// Recompute collateral value with remaining shares manually
+		// (getUserCollateralValue uses current shares, so adjust proportionally)
+		if remainingShares == 0 {
+			collateralValAfter = 0
+		} else {
+			collateralValAfter = safeMulDiv(
+				shares.UnderlyingForShares(remainingShares, collateralState.ExchangeRate),
+				price,
+				priceScale,
+			)
+		}
+
+		snap := health.PositionSnapshot{
+			CollateralValue:       collateralValAfter,
+			CollateralFactorBP:    collateralFactorBP,
+			LiquidationThresholdBP: liquidationThresholdBP,
+			BorrowValue:           borrowerDebt,
+		}
+		hf := health.HealthFactorBPS(snap)
+		if health.IsLiquidatable(hf) {
+			return 0, errors.New("withdrawal would make position liquidatable")
+		}
+	}
+
+	// Burn shares from the caller.
+	_, err = shares.RedeemShares(&collateralShares, &collateralState, addr, sharesToBurn)
+	if err != nil {
+		return 0, err
+	}
+
+	// Transfer COLL from the moneymarket realm to the caller.
+	collTeller := getCollateralTeller(cur)
+	err = collTeller.Transfer(0, cur, addr, underlying)
+	if err != nil {
+		return 0, err
+	}
+
+	return underlying, nil
+}
+
 // Borrow borrows borrow tokens against the caller's deposited collateral.
 // The borrow is only allowed if the resulting position remains healthy
-// (health factor >= 1.0 after borrowing).
+// (health factor >= liquidation threshold after borrowing).
 //
 // Steps:
 //   1. Accrue interest
 //   2. Compute max borrowable against collateral
 //   3. Check requested amount <= max borrowable
-//   4. Update borrow index for the caller
-//   5. Mint BORW tokens to the caller
-//   6. Record the borrow principal
+//   4. Validate post-borrow health factor >= liquidation threshold
+//   5. Update borrow index for the caller
+//   6. Mint BORW tokens to the caller
+//   7. Record the borrow principal
 //
 // Returns the amount borrowed, or an error.
 func Borrow(cur realm, amount int64) (int64, error) {
@@ -93,12 +181,26 @@ func Borrow(cur realm, amount int64) (int64, error) {
 
 	// Accrue interest on existing borrow principal: principal * borrowIndex / userIndex
 	principal := getUserBorrowPrincipal(addr)
-	accruedDebt := principal * borrowIndex / userIndex
+	accruedDebt := safeMulDiv(principal, borrowIndex, userIndex)
 
 	// New total debt value after borrowing `amount`
 	newDebtVal := accruedDebt + amount
 	if newDebtVal > maxBorrowVal {
 		return 0, errors.New("borrow would exceed max borrowable after interest accrual")
+	}
+
+	// Validate post-borrow health factor >= liquidation threshold.
+	// Aave V3 requires HF > 1.0 (liquidation threshold) before allowing borrow.
+	newCollateralVal := getUserCollateralValue(addr, price)
+	snap := health.PositionSnapshot{
+		CollateralValue:       newCollateralVal,
+		CollateralFactorBP:    collateralFactorBP,
+		LiquidationThresholdBP: liquidationThresholdBP,
+		BorrowValue:           newDebtVal,
+	}
+	newHF := health.HealthFactorBPS(snap)
+	if health.IsLiquidatable(newHF) {
+		return 0, errors.New("borrow would make position liquidatable")
 	}
 
 	// Mint BORW tokens to the caller.
@@ -167,13 +269,17 @@ func Repay(cur realm, amount int64) (int64, error) {
 }
 
 // Liquidate liquidates an under-collateralized position. The liquidator repays
-// up to `closeFactorBP` of the borrower's debt and receives collateral at a
+// up to the close factor of the borrower's debt and receives collateral at a
 // discount (liquidation incentive).
+//
+// Close factor is dynamic (Aave V3 style):
+//   - HF > 0.95: close factor = 50%
+//   - HF <= 0.95: close factor = 100%
 //
 // Steps:
 //   1. Accrue interest
 //   2. Check the borrower is liquidatable (health factor < 1.0)
-//   3. Compute max repay amount (close factor)
+//   3. Compute max repay amount (dynamic close factor)
 //   4. Transfer BORW from liquidator to moneymarket realm
 //   5. Transfer COLL collateral from moneymarket realm to liquidator (with incentive)
 //   6. Burn repaid BORW
@@ -193,6 +299,11 @@ func Liquidate(cur realm, borrower address) (int64, error) {
 		return 0, errors.New("borrower is not liquidatable")
 	}
 
+	hf := getUserHealthFactor(borrower)
+	if hf == 0 {
+		return 0, errors.New("borrower has no collateral value")
+	}
+
 	price, err := getPrice()
 	if err != nil {
 		return 0, err
@@ -201,13 +312,16 @@ func Liquidate(cur realm, borrower address) (int64, error) {
 		return 0, errors.New("price unavailable")
 	}
 
-	borrowerDebt := getUserBorrowValue(borrower, price)
+	borrowerDebt := getUserBorrowValue(borrower)
 	if borrowerDebt == 0 {
 		return 0, errors.New("borrower has no debt")
 	}
 
+	// Dynamic close factor based on health factor severity.
+	closeFactor := dynamicCloseFactor(hf)
+
 	// Max repay value limited by close factor.
-	maxRepayVal := health.LiquidationRepayAmount(borrowerDebt, closeFactorBP)
+	maxRepayVal := health.LiquidationRepayAmount(borrowerDebt, closeFactor)
 	if maxRepayVal == 0 {
 		return 0, errors.New("close factor too small")
 	}
@@ -216,7 +330,8 @@ func Liquidate(cur realm, borrower address) (int64, error) {
 	}
 
 	// Convert repay value to borrow token amount.
-	repayAmount := maxRepayVal / price
+	// Since BORW is the numeraire, repayValue == repayAmount.
+	repayAmount := maxRepayVal
 	if repayAmount == 0 {
 		repayAmount = 1
 	}
@@ -244,10 +359,16 @@ func Liquidate(cur realm, borrower address) (int64, error) {
 	setUserBorrowPrincipal(borrower, newBorrowerPrincipal)
 	totalBorrow -= repaidPrincipal
 
-	// Compute collateral to seize: repayAmount * price * (1 + incentive) / collateralPrice
-	// Since price is collateral per borrow token, collateralSeized = repayAmount * (1 + incentiveBP/BPDenom)
+	// Compute collateral to seize: repayAmount * price * (1 + incentive) / priceScale
+	// price is BORW per COLL in priceScale units, so collateralSeized = repayAmount * (1 + incentive) / priceScale
+	// Wait: repayAmount BORW * (1 COLL / price BORW) * (1 + incentive) = repayAmount * (1 + incentive) / price COLL
+	// But price is in priceScale units, so: collateralSeized = repayAmount * priceScale * (1 + incentive) / price
 	incentiveFactor := BPDenom + liquidationIncentiveBP
-	collateralSeized := repayAmount * incentiveFactor / BPDenom
+	collateralSeized := safeMulDiv(repayAmount, priceScale, price)
+	if collateralSeized == 0 {
+		collateralSeized = 1
+	}
+	collateralSeized = safeMulDiv(collateralSeized, incentiveFactor, BPDenom)
 
 	borrowerShares := getUserCollateralShares(borrower)
 	if collateralSeized > borrowerShares {
