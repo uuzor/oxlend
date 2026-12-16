@@ -121,9 +121,9 @@ export async function fetchGnotBalance(address: string): Promise<string | null> 
 /** Best-effort user position via vm/qeval inside the realm package. */
 export async function fetchUserPosition(
   address: string
-): Promise<{ shares: string | null; borrowed: string | null }> {
+): Promise<{ shares: string | null; borrowed: string | null; health: string | null }> {
   // Address is interpolated into a qeval expression — validate strictly.
-  if (!ADDR_RE.test(address)) return { shares: null, borrowed: null };
+  if (!ADDR_RE.test(address)) return { shares: null, borrowed: null, health: null };
   const evalNum = async (expr: string) => {
     try {
       const out = await abciQuery("vm/qeval", `${REALM}.${expr}`);
@@ -133,12 +133,14 @@ export async function fetchUserPosition(
       return null;
     }
   };
-  const [shares, borrowed] = await Promise.all([
+  const [shares, borrowed, health] = await Promise.all([
     evalNum(`getUserCollateralShares(address("${address}"))`),
     // True accrued debt (principal x borrow-index ratio), not raw principal.
     evalNum(`getUserBorrowValue(address("${address}"))`),
+    // Health factor in basis points (10000 = 1.0) when a borrow exists.
+    evalNum(`getUserHealthFactor(address("${address}"))`),
   ]);
-  return { shares, borrowed };
+  return { shares, borrowed, health };
 }
 
 export function formatAmount(v: string): string {

@@ -85,7 +85,8 @@ export async function callRealm(
   if (!window.adena) {
     throw new Error("Adena wallet not found. Install the Adena extension to sign transactions.");
   }
-  const res = await window.adena.DoContract({
+  // Start Adena first so a synchronous throw there cannot orphan the timer.
+  const txPromise = window.adena.DoContract({
     messages: [
       {
         type: "/vm.m_call",
@@ -101,7 +102,25 @@ export async function callRealm(
     // Documented DoContract params only (messages/memo/networkInfo);
     // Adena prompts for fee/gas in its approval popup.
     networkInfo: { chainId: CHAIN_ID, rpcUrl: RPC_URL },
+  } as Parameters<NonNullable<Window["adena"]>["DoContract"]>[0]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new Error(
+            "Timed out waiting for Adena (3 min) — the popup may have been dismissed. Check Adena history before retrying."
+          )
+        ),
+      180_000
+    );
   });
+  let res: AdenaTxResponse;
+  try {
+    res = await Promise.race([txPromise, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
   // Documented success shape: {code:0, status:"success", data:{hash,height}}.
   // Older Adena may omit code/status or return a flat {hash,height} — then a
   // hash alone is the success evidence. Coerce code/status leniently.
