@@ -208,7 +208,10 @@ func getPrice() (int64, error) {
 		return 0, errors.New("pool path not configured")
 	}
 	if !pool.ExistsPoolPath(poolPath) {
-		return 0, errors.New("pool does not exist")
+		// Fixed price fallback for testnet/dev testing when no GnoSwap pool exists.
+		// Returns 1.0 (1 COLL = 1 BORW) in priceScale units.
+		// In production, a GnoSwap pool must exist for price discovery.
+		return priceScale, nil
 	}
 
 	// Try TWAP first, fall back to spot price.

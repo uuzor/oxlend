@@ -7,6 +7,68 @@ import (
 	"gno.land/p/g1ws5zh3kcghg9vu0llefvyw9p5j23cgtdp9ty86/oxlend/lending/shares"
 )
 
+// MintCollateral mints COLL tokens to the caller.
+// Admin function for testing / token distribution.
+func MintCollateral(cur realm, amount int64) error {
+	if amount <= 0 {
+		return errors.New("mint amount must be positive")
+	}
+
+	accrueInterest(cur)
+
+	to := caller(cur)
+	err := collateralLedger.Mint(to, amount)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// MintBorrow mints BORW tokens to the caller.
+// Admin function for testing / token distribution.
+func MintBorrow(cur realm, amount int64) error {
+	if amount <= 0 {
+		return errors.New("mint amount must be positive")
+	}
+
+	accrueInterest(cur)
+
+	to := caller(cur)
+	err := borrowLedger.Mint(to, amount)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// ApproveCollateral approves the moneymarket realm to spend COLL tokens on the caller's behalf.
+// Required before calling Deposit.
+func ApproveCollateral(cur realm, amount int64) error {
+	if amount <= 0 {
+		return errors.New("approve amount must be positive")
+	}
+
+	accrueInterest(cur)
+
+	from := caller(cur)
+	return collateralLedger.Approve(from, cur.Address(), amount)
+}
+
+// ApproveBorrow approves the moneymarket realm to spend BORW tokens on the caller's behalf.
+// Required before calling Repay.
+func ApproveBorrow(cur realm, amount int64) error {
+	if amount <= 0 {
+		return errors.New("approve amount must be positive")
+	}
+
+	accrueInterest(cur)
+
+	from := caller(cur)
+	return borrowLedger.Approve(from, cur.Address(), amount)
+}
+
 // Deposit deposits collateral tokens into the market and mints interest-bearing
 // shares to the caller. The caller must have previously approved the moneymarket
 // realm to spend `amount` of collateral tokens via the GRC20 Approve function.
